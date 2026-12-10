@@ -1,0 +1,63 @@
+name: Pull Shark Farm
+
+on:
+  schedule:
+    - cron: '0 6,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  pull-shark-run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PERSONAL_GH_TOKEN }}
+          fetch-depth: 0
+
+      - name: Run Pull Shark solo PR batch
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "AkramAliShaik"
+          git config user.email "akramali12334566@gmail.com"
+          git checkout main
+          git pull origin main
+
+          MERGED_COUNT=$(gh pr list --state merged --limit 1050 --json number --jq length)
+          echo "Current merged PR count: ${MERGED_COUNT}"
+
+          if [ "${MERGED_COUNT}" -ge 1024 ]; then
+            echo "Target of 1024 merged PRs reached (${MERGED_COUNT}). Exiting cleanly."
+            exit 0
+          fi
+
+          RUN_TS=$(date -u +%Y%m%d%H%M%S)
+          for i in 1 2 3 4 5; do
+            BRANCH="solo-${RUN_TS}-${i}"
+            git checkout main
+            git pull origin main
+            git checkout -b "${BRANCH}"
+
+            echo "auto entry ${RUN_TS} #${i}" >> log.txt
+            git add log.txt
+            git commit -m "chore: add auto entry ${RUN_TS}-${i}"
+            git push -u origin "${BRANCH}"
+
+            gh pr create --fill
+            gh pr merge --merge --delete-branch
+
+            git checkout main
+            git pull origin main
+
+            echo "Merged automated PR ${i}/5 on branch ${BRANCH}"
+            if [ "${i}" -lt 5 ]; then
+              sleep 15
+            fi
+          done
